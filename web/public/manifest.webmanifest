@@ -1,0 +1,15 @@
+{
+  "name": "雨宿りメッセージ · Amayadori Messages",
+  "short_name": "Amayadori",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#101625",
+  "theme_color": "#101625",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

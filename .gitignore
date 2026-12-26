@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.venv-*/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Local secrets & archive data
+.env
+.env.*
+!.env.example
+data/
+secrets/
+backups/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.eml
+*.eml.gz
+*credentials*.json
+*token*.json
+client_secret*.json
+*.pem
+*.key
+*.log
+
+# Web frontend
+web/node_modules/
+web/dist/
+web/tsconfig.tsbuildinfo
+
+# OS / editors
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/

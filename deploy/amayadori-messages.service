@@ -1,0 +1,22 @@
+[Unit]
+Description=Amayadori-messages (read-only self-hosted email archive)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=%i
+WorkingDirectory=/opt/amayadori-messages
+ExecStart=/opt/amayadori-messages/.venv/bin/python -m amayadori_messages.main
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+# Basic systemd hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/amayadori-messages/data
+
+[Install]
+WantedBy=multi-user.target
