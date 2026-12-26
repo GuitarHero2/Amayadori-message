@@ -32,7 +32,7 @@
 
 > *雨宿り (amayadori)*: sheltering from the rain under an eave until it passes.
 
-Amayadori-messages gives your mail a quiet place to stay. It mirrors your Gmail into an archive **on your own machine**, indexes it for fast multilingual search, and serves it through a web UI, a REST API, and an MCP endpoint for AI agents to access everything from other apps. Right now, it only supports Google GMAIL. It only ever asks Google for **`gmail.readonly`**, so it cannot send, modify, or delete anything in your real mailbox.
+Amayadori-messages gives your mail a quiet place to stay. It mirrors your Gmail into an archive **on your own machine**, indexes it for fast multilingual search, and serves it through a web UI, a REST API, and an MCP endpoint for AI agents to access everything from other apps. Right now, it only supports Gmail. It only ever asks Google for **`gmail.readonly`**, so it cannot send, modify, or delete anything in your real mailbox.
 
 ## ✨ Features
 
@@ -49,8 +49,8 @@ Amayadori-messages gives your mail a quiet place to stay. It mirrors your Gmail 
 </td>
 <td width="50%" valign="top">
 
-### 🗄️ Immutable, portable archive
-- Original messages stored as gzip-compressed `.eml.gz`
+### 🗄️ Write-once, portable archive
+- Original messages stored as gzip-compressed `.eml.gz` and never modified (only local deletion can remove them; set `ALLOW_DELETE=false` to make the archive strictly immutable)
 - Attachments deduplicated by SHA-256
 - SQLite (WAL) with an FTS5 `trigram` index that **can always be rebuilt** from the raw files
 - Hot backups via `VACUUM INTO`, with a SHA-256 manifest and optional encryption
@@ -112,7 +112,7 @@ A React 19 + Vite PWA served directly by FastAPI: three panes on desktop, full-s
 ```mermaid
 flowchart LR
     G["Gmail API<br/>(gmail.readonly)"] -->|"history.list + backfill"| S["Sync service"]
-    S --> R[("data/raw/*.eml.gz<br/>immutable")]
+    S --> R[("data/raw/*.eml.gz<br/>write-once")]
     S --> A[("data/attachments/<br/>SHA-256 dedup")]
     R --> I["Parser · Classifier · Rules"]
     I --> DB[("SQLite WAL<br/>+ FTS5 trigram")]
@@ -145,7 +145,7 @@ Amayadori-messages is designed around connectors, so new mail sources can plug i
 
 | Requirement | Notes |
 | --- | --- |
-| **Python 3.12** | Installed automatically through [`uv`](https://github.com/astral-sh/uv) if missing |
+| **Python 3.11+** | The installers use [`uv`](https://github.com/astral-sh/uv) to set up Python 3.12 automatically |
 | **Node.js 20+ / npm** | Needed to build the web UI into `web/dist/` |
 | **Google Cloud OAuth client** | Desktop app credentials with the Gmail API enabled ([guide](docs/INSTALL.md#connecting-gmail-gmailreadonly)) |
 
@@ -191,11 +191,12 @@ All settings are environment variables prefixed with `AMAYADORI_MSG_`, read from
 | `ADMIN_KEY` | *(generated)* | Recovery key and remote first-run bootstrap |
 | `ALLOW_SELF_REGISTRATION` | `false` | Whether anyone can sign up |
 | `ALLOW_DELETE` | `true` | Set to `false` for a strictly immutable archive |
-| `ENABLE_DOCS` | `true` | Hide `/docs` & `/openapi.json` on public servers |
+| `ENABLE_DOCS` | `true` | ⚠️ Set to `false` on any remotely reachable server to hide `/docs`, `/redoc` & `/openapi.json` |
 | `RATE_LIMIT_PER_MIN` | `240` | Per-IP / per-key API rate limit |
-| `TRUSTED_HOSTS` / `CORS_ORIGINS` | loopback | Add your domain when hosting remotely |
+| `TRUSTED_HOSTS` / `CORS_ORIGINS` | loopback | Add your domain when hosting remotely. Default origins include the Vite dev server (`:5173`); remove those in production |
 | `TRUSTED_PROXIES` | `[]` | IP of your reverse proxy (for `X-Forwarded-*`) |
-| `SECRETS_BACKEND` | `dpapi` (Win) / `file` (Linux) | `key` + `SECRETS_KEY` → AES-256-GCM |
+| `SECRETS_BACKEND` | `dpapi` (Win) / `file` (Linux installer) | How OAuth tokens and API secrets are stored. `dpapi`: encrypted with Windows DPAPI. `file`: **plaintext** with `chmod 600`. `key`: AES-256-GCM using `SECRETS_KEY` (recommended on Linux) |
+| `SECRETS_KEY` | *(empty)* | Passphrase for the `key` backend and encrypted backups. **Required** for `key`; without it, secrets are written in plaintext |
 | `SYNC_INTERVAL_SECONDS` | `45` | Default polling interval |
 
 ## 🔌 API, SSE & MCP
@@ -232,13 +233,14 @@ Amayadori-messages stores private mail, so it is locked down by default:
 
 - **Read-only by design:** only `gmail.readonly` is requested, and local deletes never reach Gmail.
 - **Loopback-only by default**, with `TrustedHostMiddleware` (blocks DNS rebinding) and CSRF origin checks.
-- **Encrypted secrets at rest:** DPAPI on Windows, AES-256-GCM on Linux. Passwords, sessions, and API keys are stored only as hashes.
+- **Secrets at rest:** OAuth tokens are encrypted with DPAPI on Windows. On Linux they're stored as owner-only (`chmod 600`) plaintext by default, or encrypted with AES-256-GCM if you set `SECRETS_BACKEND=key` and a `SECRETS_KEY`. Passwords, sessions, and API keys are stored only as hashes.
+- **Mail content isn't encrypted by the app:** `data/raw/`, `data/attachments/`, and `data/messages.db` are plaintext on disk, so standard SQLite/FTS5 tools keep working. Use full-disk encryption (BitLocker, LUKS, or FileVault) to protect them, and on Windows optionally set `ENFORCE_DATA_ACL=true` to limit `data/` to your user account.
 - **Isolated email rendering:** HTML mail runs in a sandboxed iframe with a strict CSP. Punycode and mismatched links get a warning, and risky attachments are always downloaded instead of opened.
 - **SSRF-hardened logo fetching:** HTTPS on port 443 only, private and loopback IPs blocked, every redirect re-checked, and SVGs filtered through an allowlist.
 - **CI** runs `pytest`, `pip-audit`, `npm audit`, and a `gitleaks` secret scan on every push.
 
 > [!IMPORTANT]
-> For remote access, put the server behind **HTTPS**, for example [Tailscale](https://tailscale.com/), Caddy, Nginx, or Cloudflare Tunnel. Never expose raw HTTP to the internet. See [Remote access](docs/INSTALL.md#remote-access-https-recommended).
+> For remote access, put the server behind **HTTPS**, for example [Tailscale](https://tailscale.com/), Caddy, Nginx, or Cloudflare Tunnel. Never expose raw HTTP to the internet. On remote deployments, also set `ENABLE_DOCS=false`, keep `ALLOW_SELF_REGISTRATION=false`, set `TRUSTED_PROXIES` to your proxy's IP only, and remove the `:5173` dev origins from `CORS_ORIGINS`. See [Remote access](docs/INSTALL.md#remote-access-https-recommended).
 
 Full details: **[SECURITY.md](SECURITY.md)**. Please report vulnerabilities privately through GitHub Security Advisories.
 
@@ -251,7 +253,7 @@ Full details: **[SECURITY.md](SECURITY.md)**. Please report vulnerabilities priv
 | Rebuild index from raw mail | `python scripts/reindex.py` or `POST /api/v1/admin/reindex` |
 | Re-run classifier | `POST /api/v1/admin/reclassify` (keeps your manual overrides) |
 | Authorize Gmail from the CLI | `python scripts/authorize_gmail.py` |
-| Move to a new machine | Copy `data/`, then **Re-authorize** each Gmail account (DPAPI tokens only work under the Windows user that created them) |
+| Move to a new machine | Stop the server and copy `data/` and `.env`. **Windows:** click **Re-authorize** on each Gmail account, because DPAPI tokens only work under the Windows user that created them. **Linux:** `file` secrets work as-is; with `SECRETS_BACKEND=key` or encrypted backups, bring the same `SECRETS_KEY`, or they can't be decrypted |
 
 ## 🧑‍💻 Development
 
@@ -261,7 +263,7 @@ uv venv .venv --python 3.12
 uv pip install -e ".[dev]"
 pytest -v
 
-# Frontend (Vite dev server on :5173, already allowed by default CORS)
+# Frontend (Vite dev server on :5173, included in the default CORS_ORIGINS)
 cd web
 npm install
 npm run dev

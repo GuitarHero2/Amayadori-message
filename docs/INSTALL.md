@@ -111,6 +111,8 @@ AMAYADORI_MSG_MAX_REQUEST_BYTES=1048576
 
 Only the **`https://www.googleapis.com/auth/gmail.readonly`** scope is ever requested.
 
+> **OAuth "Testing" mode gotcha:** If your Google Cloud OAuth consent screen is left in **Testing** publishing status, Google expires refresh tokens after **7 days**, and sync will stop until you click **Re-authorize**. For a personal archive, add your address under *Test users* and switch the app to **In production** (you can skip verification for personal use; Google will show an "unverified app" warning you can click through), or re-authorize weekly.
+
 ---
 
 ## Backups & Migrating Machines
