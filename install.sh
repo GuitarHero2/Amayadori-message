@@ -36,19 +36,25 @@ fi
 echo "Installing Amayadori-messages backend dependencies..."
 uv pip install --python ".venv/bin/python" -e ".[dev]"
 
-# 3. Generate .env with restricted permissions (chmod 600) if missing
+# 3. Generate .env with restricted permissions (chmod 600) if missing.
+#    Secrets are encrypted at rest with AES-256-GCM using a random SECRETS_KEY.
 if [ ! -f ".env" ]; then
   KEY="$(.venv/bin/python -c 'import secrets; print("am_" + secrets.token_urlsafe(32))')"
+  SECRETS_KEY="$(.venv/bin/python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+  : > .env
+  chmod 600 .env
   cat > .env <<EOF
 AMAYADORI_MSG_HOST=127.0.0.1
 AMAYADORI_MSG_PORT=8770
 AMAYADORI_MSG_ADMIN_KEY=$KEY
 AMAYADORI_MSG_USER_NAME=User
-AMAYADORI_MSG_SECRETS_BACKEND=file
+AMAYADORI_MSG_SECRETS_BACKEND=key
+AMAYADORI_MSG_SECRETS_KEY=$SECRETS_KEY
 AMAYADORI_MSG_ALLOW_SELF_REGISTRATION=false
 EOF
   chmod 600 .env
-  echo "Generated .env (chmod 600) with a random AMAYADORI_MSG_ADMIN_KEY."
+  echo "Generated .env (chmod 600) with a random AMAYADORI_MSG_ADMIN_KEY and AMAYADORI_MSG_SECRETS_KEY."
+  echo "Back up .env: without AMAYADORI_MSG_SECRETS_KEY, stored OAuth tokens cannot be decrypted."
 else
   echo "Keeping existing .env file."
 fi

@@ -1,12 +1,12 @@
 # Amayadori-messages API Reference
 
-Interactive OpenAPI documentation (Swagger UI) is served live when `AMAYADORI_MSG_ENABLE_DOCS=true` (default):
+Interactive OpenAPI documentation (Swagger UI) is served live when docs are enabled. By default (`AMAYADORI_MSG_ENABLE_DOCS` unset), they're enabled only when the server binds to a loopback address and no `AMAYADORI_MSG_TRUSTED_PROXIES` are configured:
 
 ```text
 http://127.0.0.1:8770/docs
 ```
 
-Set `AMAYADORI_MSG_ENABLE_DOCS=false` in `.env` to return `404` for `/docs`, `/redoc`, and `/openapi.json`.
+Set `AMAYADORI_MSG_ENABLE_DOCS=true` or `false` in `.env` to override the automatic behavior. When disabled, `/docs`, `/redoc`, and `/openapi.json` return `404`.
 
 All endpoints live under `/api/v1` unless noted (`/mcp` and `/docs`).
 

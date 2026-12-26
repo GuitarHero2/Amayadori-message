@@ -163,7 +163,6 @@ cd Amayadori-message
 ```bash
 git clone https://github.com/GuitarHero2/Amayadori-message.git
 cd Amayadori-message
-chmod +x install.sh start.sh scripts/setup_libretranslate.sh
 ./install.sh           # add --with-libretranslate for local translation
 ./start.sh
 ```
@@ -177,7 +176,7 @@ chmod +x install.sh start.sh scripts/setup_libretranslate.sh
 2. Save your Google OAuth client JSON as `data/secrets/gmail_credentials.json`.
 3. Go to **Settings → Accounts → Add Gmail** and authorize. Sync starts automatically.
 
-The installer creates a `.env` with a random `AMAYADORI_MSG_ADMIN_KEY`. Keep it somewhere safe: it works as a recovery key.
+The installer creates a `.env` with a random `AMAYADORI_MSG_ADMIN_KEY`, which also works as a recovery key. On Linux it also generates an `AMAYADORI_MSG_SECRETS_KEY` that encrypts your OAuth tokens. **Back up `.env`:** without that key, the stored tokens can't be decrypted.
 
 ## ⚙️ Configuration
 
@@ -191,12 +190,13 @@ All settings are environment variables prefixed with `AMAYADORI_MSG_`, read from
 | `ADMIN_KEY` | *(generated)* | Recovery key and remote first-run bootstrap |
 | `ALLOW_SELF_REGISTRATION` | `false` | Whether anyone can sign up |
 | `ALLOW_DELETE` | `true` | Set to `false` for a strictly immutable archive |
-| `ENABLE_DOCS` | `true` | ⚠️ Set to `false` on any remotely reachable server to hide `/docs`, `/redoc` & `/openapi.json` |
+| `ENABLE_DOCS` | *auto* | `/docs`, `/redoc` & `/openapi.json` are on only when `HOST` is loopback **and** no `TRUSTED_PROXIES` are set. Set `true`/`false` to override |
 | `RATE_LIMIT_PER_MIN` | `240` | Per-IP / per-key API rate limit |
-| `TRUSTED_HOSTS` / `CORS_ORIGINS` | loopback | Add your domain when hosting remotely. Default origins include the Vite dev server (`:5173`); remove those in production |
+| `TRUSTED_HOSTS` / `CORS_ORIGINS` | loopback (`:8770`) | Add your domain when hosting remotely |
+| `DEV_MODE` | `false` | Also allows the Vite dev server origins (`:5173`). Development only |
 | `TRUSTED_PROXIES` | `[]` | IP of your reverse proxy (for `X-Forwarded-*`) |
-| `SECRETS_BACKEND` | `dpapi` (Win) / `file` (Linux installer) | How OAuth tokens and API secrets are stored. `dpapi`: encrypted with Windows DPAPI. `file`: **plaintext** with `chmod 600`. `key`: AES-256-GCM using `SECRETS_KEY` (recommended on Linux) |
-| `SECRETS_KEY` | *(empty)* | Passphrase for the `key` backend and encrypted backups. **Required** for `key`; without it, secrets are written in plaintext |
+| `SECRETS_BACKEND` | `dpapi` (Windows) / `key` (Linux installer) | How OAuth tokens and other secrets are stored. `dpapi`: encrypted with Windows DPAPI. `key`: AES-256-GCM using `SECRETS_KEY`. `file`: **plaintext** with `chmod 600` (not recommended) |
+| `SECRETS_KEY` | *(generated on Linux)* | Passphrase for the `key` backend and encrypted backups. With `SECRETS_BACKEND=key`, the server **refuses to start** if it's empty |
 | `SYNC_INTERVAL_SECONDS` | `45` | Default polling interval |
 
 ## 🔌 API, SSE & MCP
@@ -232,15 +232,15 @@ To protect agents from instructions hidden in emails, MCP responses wrap email c
 Amayadori-messages stores private mail, so it is locked down by default:
 
 - **Read-only by design:** only `gmail.readonly` is requested, and local deletes never reach Gmail.
-- **Loopback-only by default**, with `TrustedHostMiddleware` (blocks DNS rebinding) and CSRF origin checks.
-- **Secrets at rest:** OAuth tokens are encrypted with DPAPI on Windows. On Linux they're stored as owner-only (`chmod 600`) plaintext by default, or encrypted with AES-256-GCM if you set `SECRETS_BACKEND=key` and a `SECRETS_KEY`. Passwords, sessions, and API keys are stored only as hashes.
+- **Loopback-only by default**, with `TrustedHostMiddleware` (blocks DNS rebinding) and CSRF origin checks. API docs turn off automatically on non-loopback or proxied deployments, and dev-server origins are only allowed with `DEV_MODE=true`.
+- **Secrets at rest:** OAuth tokens are encrypted with DPAPI on Windows and AES-256-GCM on Linux (the installer generates a `SECRETS_KEY`). A misconfigured `key` backend stops the server instead of silently falling back to plaintext, and if secrets would be stored in plaintext (`file` backend), the server logs a warning at startup. Passwords, sessions, and API keys are stored only as hashes.
 - **Mail content isn't encrypted by the app:** `data/raw/`, `data/attachments/`, and `data/messages.db` are plaintext on disk, so standard SQLite/FTS5 tools keep working. Use full-disk encryption (BitLocker, LUKS, or FileVault) to protect them, and on Windows optionally set `ENFORCE_DATA_ACL=true` to limit `data/` to your user account.
 - **Isolated email rendering:** HTML mail runs in a sandboxed iframe with a strict CSP. Punycode and mismatched links get a warning, and risky attachments are always downloaded instead of opened.
 - **SSRF-hardened logo fetching:** HTTPS on port 443 only, private and loopback IPs blocked, every redirect re-checked, and SVGs filtered through an allowlist.
 - **CI** runs `pytest`, `pip-audit`, `npm audit`, and a `gitleaks` secret scan on every push.
 
 > [!IMPORTANT]
-> For remote access, put the server behind **HTTPS**, for example [Tailscale](https://tailscale.com/), Caddy, Nginx, or Cloudflare Tunnel. Never expose raw HTTP to the internet. On remote deployments, also set `ENABLE_DOCS=false`, keep `ALLOW_SELF_REGISTRATION=false`, set `TRUSTED_PROXIES` to your proxy's IP only, and remove the `:5173` dev origins from `CORS_ORIGINS`. See [Remote access](docs/INSTALL.md#remote-access-https-recommended).
+> For remote access, put the server behind **HTTPS**, for example [Tailscale](https://tailscale.com/), Caddy, Nginx, or Cloudflare Tunnel. Never expose raw HTTP to the internet. Keep `ALLOW_SELF_REGISTRATION=false` and set `TRUSTED_PROXIES` to your proxy's IP only. If your proxy or tunnel doesn't send `X-Forwarded-*` headers (for example, Tailscale Serve without `TRUSTED_PROXIES`), set `ENABLE_DOCS=false` explicitly. See [Remote access](docs/INSTALL.md#remote-access-https-recommended).
 
 Full details: **[SECURITY.md](SECURITY.md)**. Please report vulnerabilities privately through GitHub Security Advisories.
 
@@ -253,7 +253,7 @@ Full details: **[SECURITY.md](SECURITY.md)**. Please report vulnerabilities priv
 | Rebuild index from raw mail | `python scripts/reindex.py` or `POST /api/v1/admin/reindex` |
 | Re-run classifier | `POST /api/v1/admin/reclassify` (keeps your manual overrides) |
 | Authorize Gmail from the CLI | `python scripts/authorize_gmail.py` |
-| Move to a new machine | Stop the server and copy `data/` and `.env`. **Windows:** click **Re-authorize** on each Gmail account, because DPAPI tokens only work under the Windows user that created them. **Linux:** `file` secrets work as-is; with `SECRETS_BACKEND=key` or encrypted backups, bring the same `SECRETS_KEY`, or they can't be decrypted |
+| Move to a new machine | Stop the server and copy `data/` and `.env`. **Windows:** click **Re-authorize** on each Gmail account, because DPAPI tokens only work under the Windows user that created them. **Linux:** with `SECRETS_BACKEND=key` (the default from the installer) or encrypted backups, bring the same `SECRETS_KEY` from `.env`, or the tokens can't be decrypted. `file` secrets work as-is |
 
 ## 🧑‍💻 Development
 
@@ -263,7 +263,7 @@ uv venv .venv --python 3.12
 uv pip install -e ".[dev]"
 pytest -v
 
-# Frontend (Vite dev server on :5173, included in the default CORS_ORIGINS)
+# Frontend (Vite dev server on :5173; set AMAYADORI_MSG_DEV_MODE=true in .env so the backend accepts its origin)
 cd web
 npm install
 npm run dev

@@ -179,9 +179,9 @@ def create_app(
         version=__version__,
         description="Read-only self-hosted multilingual email archive server with LLM-friendly REST, SSE, and MCP APIs.",
         lifespan=lifespan,
-        docs_url="/docs" if cfg.enable_docs else None,
-        redoc_url="/redoc" if cfg.enable_docs else None,
-        openapi_url="/openapi.json" if cfg.enable_docs else None,
+        docs_url="/docs" if cfg.docs_enabled else None,
+        redoc_url="/redoc" if cfg.docs_enabled else None,
+        openapi_url="/openapi.json" if cfg.docs_enabled else None,
     )
     app.state.settings = cfg
     app.state.db = db
@@ -201,7 +201,7 @@ def create_app(
         allowed_hosts.append(cfg.host)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
 
-    allowed_origins = set(cfg.cors_origins)
+    allowed_origins = set(cfg.effective_cors_origins)
 
     @app.exception_handler(Exception)
     async def sanitized_exception_handler(request: Request, exc: Exception):
@@ -327,7 +327,7 @@ def create_app(
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=cfg.cors_origins,
+        allow_origins=cfg.effective_cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-API-Key"],
@@ -346,7 +346,7 @@ def create_app(
         async def serve_spa(full_path: str) -> FileResponse:
             if full_path.startswith("api/") or full_path == "mcp":
                 raise HTTPException(status_code=404, detail="Not found")
-            if not cfg.enable_docs and (
+            if not cfg.docs_enabled and (
                 full_path in {"docs", "redoc", "openapi.json"}
                 or full_path.startswith(("docs/", "redoc/"))
             ):
@@ -378,6 +378,17 @@ def run_cli() -> None:
     redactor = SecretRedactingFilter()
     for handler in logging.getLogger().handlers:
         handler.addFilter(redactor)
+    if cfg.secrets_stored_in_plaintext:
+        logger.warning(
+            "OAuth tokens and secrets will be stored in PLAINTEXT (chmod 600) under %s. "
+            "Set AMAYADORI_MSG_SECRETS_BACKEND=key and AMAYADORI_MSG_SECRETS_KEY to encrypt them (AES-256-GCM).",
+            cfg.secrets_dir,
+        )
+    if not cfg.docs_enabled and cfg.enable_docs is None:
+        logger.info(
+            "API docs (/docs, /openapi.json) auto-disabled (non-loopback host or trusted proxy configured). "
+            "Set AMAYADORI_MSG_ENABLE_DOCS=true to force them on."
+        )
     app = create_app(cfg)
 
     class _CleanShutdownServer(uvicorn.Server):

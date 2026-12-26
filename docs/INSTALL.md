@@ -13,8 +13,8 @@
 ## Windows
 
 ```powershell
-git clone https://github.com/<your-user>/amayadori-messages.git
-cd amayadori-messages
+git clone https://github.com/GuitarHero2/Amayadori-message.git
+cd Amayadori-message
 .\install.ps1
 ```
 
@@ -37,9 +37,8 @@ Open `http://127.0.0.1:8770` and create your first **admin account** (password-h
 ## Linux
 
 ```bash
-git clone https://github.com/<your-user>/amayadori-messages.git
-cd amayadori-messages
-chmod +x install.sh start.sh scripts/setup_libretranslate.sh
+git clone https://github.com/GuitarHero2/Amayadori-message.git
+cd Amayadori-message
 ./install.sh
 ```
 
@@ -55,7 +54,9 @@ Start the server:
 ./start.sh
 ```
 
-> On Linux, `AMAYADORI_MSG_SECRETS_BACKEND=file` is written to `.env`, and `.env` / `data/secrets/` are created with `chmod 600` / `chmod 700` permissions (Windows DPAPI is Windows-only). For encrypted secrets at rest on Linux or portable containers, set `AMAYADORI_MSG_SECRETS_BACKEND=key` and provide a strong passphrase in `AMAYADORI_MSG_SECRETS_KEY` (uses AES-256-GCM / `AMENC1`).
+> On Linux, the installer writes `AMAYADORI_MSG_SECRETS_BACKEND=key` plus a random `AMAYADORI_MSG_SECRETS_KEY` to `.env`, so OAuth tokens and other secrets are encrypted with AES-256-GCM (`AMENC1`). `.env` and `data/secrets/` are created with `chmod 600` / `chmod 700`. **Back up `.env`:** without the key, stored tokens can't be decrypted (re-authorizing Gmail fixes it). If `SECRETS_BACKEND=key` is set but `SECRETS_KEY` is empty, the server refuses to start. `SECRETS_BACKEND=file` stores secrets as plaintext and logs a warning at startup.
+>
+> Mail content (`data/raw/`, `data/attachments/`, `data/messages.db`) is **not** encrypted by the app. Use full-disk encryption (LUKS, BitLocker, FileVault) for that.
 
 ### Running as a systemd service (Linux)
 
@@ -90,9 +91,11 @@ AMAYADORI_MSG_ALLOW_SELF_REGISTRATION=false
 5. **Optional v0.2.0 hardening flags in `.env`:**
 
 ```env
-# Only trust X-Forwarded-For / X-Forwarded-Proto from your reverse proxy IP
+# Only trust X-Forwarded-For / X-Forwarded-Proto from your reverse proxy IP.
+# Setting this also auto-disables /docs, /redoc, and /openapi.json.
 AMAYADORI_MSG_TRUSTED_PROXIES=["127.0.0.1"]
-# Hide /docs, /redoc, and /openapi.json on public deployments
+# Docs are auto-disabled on non-loopback hosts or when TRUSTED_PROXIES is set.
+# Set explicitly if your tunnel doesn't use TRUSTED_PROXIES (e.g. Tailscale Serve).
 AMAYADORI_MSG_ENABLE_DOCS=false
 # Make archive immutable (block local message deletion via UI/API)
 AMAYADORI_MSG_ALLOW_DELETE=false

@@ -38,7 +38,7 @@ def main() -> int:
         print(f"OAuth credentials file not found: {creds_path}")
         return 1
 
-    client_config = json.loads(read_secret_file(creds_path))
+    client_config = json.loads(read_secret_file(creds_path, secrets_key=settings.secrets_key))
     flow = InstalledAppFlow.from_client_config(client_config, GMAIL_READONLY_SCOPES)
     creds = flow.run_local_server(port=0, prompt="consent")
 
@@ -51,7 +51,7 @@ def main() -> int:
 
     safe_slug = "".join(ch if ch.isalnum() else "_" for ch in email).strip("_")
     token_path = settings.secrets_dir / f"gmail_token_{safe_slug}.json"
-    write_secret_file(token_path, creds.to_json(), backend=settings.secrets_backend)
+    write_secret_file(token_path, creds.to_json(), backend=settings.secrets_backend, secrets_key=settings.secrets_key)
 
     db = Database(settings.db_path)
     blobs = BlobStore(settings.raw_dir, settings.attachments_dir)

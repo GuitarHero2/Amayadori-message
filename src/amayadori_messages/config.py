@@ -2,15 +2,31 @@
 
 from __future__ import annotations
 
+import ipaddress
+import sys
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+SECRETS_BACKENDS = {"dpapi", "file", "key", "aes"}
+DEV_CORS_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
 
 
 def _default_project_root() -> Path:
     return Path(__file__).resolve().parents[2]
+
+
+def is_loopback_host(host: str) -> bool:
+    """True when the bind address only accepts local connections."""
+    value = (host or "").strip().strip("[]").lower()
+    if value == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(value).is_loopback
+    except ValueError:
+        return False
 
 
 class Settings(BaseSettings):
@@ -32,7 +48,10 @@ class Settings(BaseSettings):
     admin_key: str = ""
     allow_self_registration: bool = False
     allow_delete: bool = True
-    enable_docs: bool = True
+    # None = auto: docs are enabled only when bound to a loopback address.
+    enable_docs: bool | None = None
+    # Development mode: additionally allows the Vite dev server origins (:5173).
+    dev_mode: bool = False
     rate_limit_per_min: int = 240
     max_request_bytes: int = 1024 * 1024
     secrets_key: str = ""
@@ -50,11 +69,10 @@ class Settings(BaseSettings):
         default_factory=lambda: [
             "http://127.0.0.1:8770",
             "http://localhost:8770",
-            "http://127.0.0.1:5173",
-            "http://localhost:5173",
         ]
     )
-    secrets_backend: str = "dpapi"  # "dpapi" on Windows, "file" fallback elsewhere
+    # "dpapi" (Windows only), "file" (plaintext, chmod 600), or "key"/"aes" (AES-256-GCM with secrets_key)
+    secrets_backend: str = "dpapi"
 
     sync_enabled: bool = True
     sync_interval_seconds: int = 45
@@ -73,6 +91,42 @@ class Settings(BaseSettings):
     nllb_host: str = "127.0.0.1"
     nllb_port: int = 5051
     nllb_default_variant: str = "600m-int8"
+
+    @model_validator(mode="after")
+    def _validate_security(self) -> "Settings":
+        self.secrets_backend = (self.secrets_backend or "").strip().lower()
+        if self.secrets_backend not in SECRETS_BACKENDS:
+            raise ValueError(
+                f"AMAYADORI_MSG_SECRETS_BACKEND must be one of {sorted(SECRETS_BACKENDS)}, got {self.secrets_backend!r}."
+            )
+        if self.secrets_backend in {"key", "aes"} and not self.secrets_key:
+            raise ValueError(
+                "AMAYADORI_MSG_SECRETS_BACKEND=key requires AMAYADORI_MSG_SECRETS_KEY; "
+                "refusing to start and silently store secrets in plaintext."
+            )
+        return self
+
+    @property
+    def docs_enabled(self) -> bool:
+        if self.enable_docs is not None:
+            return self.enable_docs
+        # Auto: only on a loopback bind with no reverse proxy configured in front.
+        return is_loopback_host(self.host) and not self.trusted_proxies
+
+    @property
+    def effective_cors_origins(self) -> list[str]:
+        origins = list(self.cors_origins)
+        if self.dev_mode:
+            origins.extend(o for o in DEV_CORS_ORIGINS if o not in origins)
+        return origins
+
+    @property
+    def secrets_stored_in_plaintext(self) -> bool:
+        if self.secrets_key and self.secrets_backend in {"key", "aes"}:
+            return False
+        if self.secrets_backend == "dpapi" and sys.platform == "win32":
+            return False
+        return not self.secrets_key
 
     def resolve_path(self, path: Path) -> Path:
         return path if path.is_absolute() else (self.project_root / path).resolve()
