@@ -7,7 +7,7 @@
 
 **A self-hosted, read-only, multilingual archive for your email.**
 <br/>
-*Think Jellyfin or Navidrome, but for your inbox.*
+*A little shelter from the rain, but for your inbox.*
 
 [![CI](https://github.com/GuitarHero2/Amayadori-message/actions/workflows/ci.yml/badge.svg)](https://github.com/GuitarHero2/Amayadori-message/actions/workflows/ci.yml)
 ![Version](https://img.shields.io/badge/version-0.2.0-8a7bd8)
